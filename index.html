@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Countdown Timer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0f0f13;
+      color: #e8e8f0;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      padding: 24px;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      font-weight: 500;
+      color: #888;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 32px;
+    }
+
+    .card {
+      background: #18181f;
+      border: 1px solid #2a2a38;
+      border-radius: 16px;
+      padding: 32px;
+      width: 100%;
+      max-width: 460px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      background: #0f0f13;
+      border: 1px solid #2a2a38;
+      border-radius: 10px;
+      color: #e8e8f0;
+      font-size: 1.05rem;
+      padding: 12px 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: #5b5bd6; }
+    input[type="text"]::placeholder { color: #444; }
+
+    button {
+      background: #5b5bd6;
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 0.95rem;
+      padding: 12px 20px;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+    button:hover { background: #6e6ee0; }
+
+    .hint {
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: #555;
+      line-height: 1.5;
+    }
+
+    .result {
+      margin-top: 28px;
+      display: none;
+    }
+    .result.visible { display: block; }
+
+    .target-label {
+      font-size: 0.8rem;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 8px;
+    }
+
+    .target-date {
+      font-size: 1rem;
+      color: #aaa;
+      margin-bottom: 22px;
+    }
+
+    .tiles {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .tile {
+      flex: 1;
+      background: #0f0f13;
+      border: 1px solid #2a2a38;
+      border-radius: 12px;
+      padding: 16px 8px 12px;
+      text-align: center;
+    }
+
+    .tile-value {
+      font-size: 2.4rem;
+      font-weight: 700;
+      color: #e8e8f0;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tile-label {
+      font-size: 0.68rem;
+      color: #555;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-top: 6px;
+    }
+
+    .error {
+      margin-top: 14px;
+      color: #e05b5b;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .error.visible { display: block; }
+
+    .past-warn {
+      margin-top: 14px;
+      color: #d4a017;
+      font-size: 0.82rem;
+      display: none;
+    }
+    .past-warn.visible { display: block; }
+  </style>
+</head>
+<body>
+
+<h1>Countdown</h1>
+
+<div class="card">
+  <div class="input-row">
+    <input type="text" id="inp" placeholder="Tue 8:00 AM" autocomplete="off" />
+    <button onclick="go()">Go</button>
+  </div>
+
+  <div class="hint">
+    Примеры: <code>Tue 8:00 AM</code> · <code>Thursday 14:30</code> · <code>Mon 9pm</code>
+  </div>
+
+  <div class="error" id="err">Не удалось распознать. Попробуйте: <code>Tue 8:00 AM</code></div>
+  <div class="past-warn" id="warn"></div>
+
+  <div class="result" id="result">
+    <div class="target-label">Ближайший момент</div>
+    <div class="target-date" id="target-date"></div>
+    <div class="tiles">
+      <div class="tile"><div class="tile-value" id="t-days">0</div><div class="tile-label">Дней</div></div>
+      <div class="tile"><div class="tile-value" id="t-hours">00</div><div class="tile-label">Часов</div></div>
+      <div class="tile"><div class="tile-value" id="t-min">00</div><div class="tile-label">Минут</div></div>
+      <div class="tile"><div class="tile-value" id="t-sec">00</div><div class="tile-label">Секунд</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ──────────────────────────────────────────────
+//  Parser
+// ──────────────────────────────────────────────
+
+const DAYS = {
+  sun:0, sunday:0,
+  mon:1, monday:1,
+  tue:2, tuesday:2,
+  wed:3, wednesday:3,
+  thu:4, thursday:4, thur:4, thurs:4,
+  fri:5, friday:5,
+  sat:6, saturday:6
+};
+
+const DAY_NAMES_RU = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
+const DAY_NAMES_EN = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+/**
+ * Parse an input string into { dayOfWeek (0-6), hour, minute }.
+ * Returns null if parsing fails.
+ */
+function parse(raw) {
+  const s = raw.trim().toLowerCase();
+
+  // Find day of week
+  let dayOfWeek = null;
+  for (const [key, val] of Object.entries(DAYS)) {
+    if (s.startsWith(key)) { dayOfWeek = val; break; }
+  }
+  if (dayOfWeek === null) return null;
+
+  // Remove day word to get the time portion
+  const timeStr = s.replace(/^[a-z]+\s*/, '').trim();
+  if (!timeStr) return null;
+
+  const result = parseTime(timeStr);
+  if (!result) return null;
+  return { dayOfWeek, hour: result.hour, minute: result.minute };
+}
+
+/**
+ * Parse a time string: "8:00 AM", "14:30", "9pm", "8am", "8:30pm"
+ */
+function parseTime(s) {
+  // Pattern: optional H or HH, optional :MM, optional am/pm
+  const m = s.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+  if (!m) return null;
+
+  let hour = parseInt(m[1], 10);
+  const minute = m[2] ? parseInt(m[2], 10) : 0;
+  const meridiem = m[3];
+
+  if (meridiem === 'pm' && hour < 12) hour += 12;
+  if (meridiem === 'am' && hour === 12) hour = 0;
+
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return { hour, minute };
+}
+
+/**
+ * Given parsed { dayOfWeek, hour, minute }, compute the next Date >= now.
+ * "Nearest" means if today is the same day-of-week but the time already passed,
+ * we jump to next week.
+ */
+function nextOccurrence({ dayOfWeek, hour, minute }) {
+  const now = new Date();
+  const candidate = new Date(now);
+  candidate.setSeconds(0, 0);
+  candidate.setHours(hour, minute, 0, 0);
+
+  // How many days ahead is the target day?
+  let diff = dayOfWeek - now.getDay();
+  if (diff < 0) diff += 7;
+
+  candidate.setDate(now.getDate() + diff);
+
+  // If same day but time already passed, go to next week
+  if (candidate <= now) {
+    candidate.setDate(candidate.getDate() + 7);
+  }
+
+  return candidate;
+}
+
+// ──────────────────────────────────────────────
+//  UI
+// ──────────────────────────────────────────────
+
+let targetDate = null;
+let ticker = null;
+
+function go() {
+  const raw = document.getElementById('inp').value;
+  const parsed = parse(raw);
+
+  document.getElementById('err').classList.remove('visible');
+  document.getElementById('warn').classList.remove('visible');
+  document.getElementById('result').classList.remove('visible');
+
+  if (!parsed) {
+    document.getElementById('err').classList.add('visible');
+    return;
+  }
+
+  targetDate = nextOccurrence(parsed);
+
+  const dayName = DAY_NAMES_EN[parsed.dayOfWeek];
+  const hh = String(parsed.hour).padStart(2, '0');
+  const mm = String(parsed.minute).padStart(2, '0');
+  document.getElementById('target-date').textContent =
+    `${dayName}, ${targetDate.toLocaleDateString('ru-RU', { day:'numeric', month:'long', year:'numeric' })} в ${hh}:${mm}`;
+
+  document.getElementById('result').classList.add('visible');
+
+  clearInterval(ticker);
+  tick();
+  ticker = setInterval(tick, 1000);
+}
+
+function tick() {
+  if (!targetDate) return;
+  const now = new Date();
+  let diff = targetDate - now;
+
+  if (diff < 0) {
+    // Time has passed during the countdown — jump to next week
+    targetDate = new Date(targetDate.getTime() + 7 * 24 * 3600 * 1000);
+    diff = targetDate - now;
+    const w = document.getElementById('warn');
+    w.textContent = 'Момент прошёл — отсчёт до следующей недели.';
+    w.classList.add('visible');
+  }
+
+  const totalSec = Math.floor(diff / 1000);
+  const days  = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins  = Math.floor((totalSec % 3600) / 60);
+  const secs  = totalSec % 60;
+
+  document.getElementById('t-days').textContent  = days;
+  document.getElementById('t-hours').textContent = String(hours).padStart(2,'0');
+  document.getElementById('t-min').textContent   = String(mins).padStart(2,'0');
+  document.getElementById('t-sec').textContent   = String(secs).padStart(2,'0');
+}
+
+// Allow Enter key
+document.getElementById('inp').addEventListener('keydown', e => {
+  if (e.key === 'Enter') go();
+});
+</script>
+</body>
+</html>
